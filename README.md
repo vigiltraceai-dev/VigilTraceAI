@@ -1,3 +1,4 @@
+
 # VigilTrace API — Cloud Run Deployment Kit
 
 ## Enable services
@@ -33,4 +34,7 @@ Add to firebase.json:
 ## Test
 ```bash
 curl -s https://<CLOUD-RUN-URL>/v1/scan-message  -H "x-api-key: VT_live_demo_key_1"  -H "Content-Type: application/json"  -d '{ "message_text": "hey beautiful, quick favor…" }'
-```
+
+# VigilTraceAI
+Core VigilTrace AI Engine – powered by ArcLyght Core, enabling digital identity security and fraud prevention.
+

@@ -1,0 +1,97 @@
+# vigiltrace-core-prod.yaml
+
+resources:
+- name: vigiltrace-core-prod-disk
+  type: compute.v1.disk
+  properties:
+    zone: us-central1-a
+    sizeGb: 60
+    type: zones/us-central1-a/diskTypes/pd-ssd
+
+- name: vigiltrace-prod-fw
+  type: compute.v1.firewall
+  properties:
+    network: global/networks/default
+    sourceRanges: ["0.0.0.0/0"]
+    allowed:
+      - IPProtocol: TCP
+        ports: ["22", "80", "443", "8081"]
+    targetTags: ["vigiltrace-prod"]
+    direction: INGRESS
+    priority: 1000
+
+- name: vigiltrace-core-prod
+  type: compute.v1.instance
+  properties:
+    zone: us-central1-a
+    machineType: zones/us-central1-a/machineTypes/e2-standard-2
+    tags:
+      items: ["vigiltrace-prod"]
+    networkInterfaces:
+      - network: global/networks/default
+    disks:
+      - deviceName: boot
+        boot: true
+        autoDelete: true
+        initializeParams:
+          sourceImage: projects/ubuntu-os-cloud/global/images/family/ubuntu-2204-lts
+      - deviceName: data-disk
+        source: $(ref.vigiltrace-core-prod-disk.selfLink)
+        autoDelete: false
+        boot: false
+    serviceAccounts:
+      - email: default
+        scopes:
+          - https://www.googleapis.com/auth/cloud-platform
+    metadata:
+      items:
+        - key: startup-script
+          value: |
+            #!/bin/bash
+            apt update -y
+            apt install -y git curl nginx
+            curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+            apt install -y nodejs npm
+
+            git clone https://github.com/TedavanInc/VigilTraceCore.git /opt/vigiltrace
+            cd /opt/vigiltrace
+            npm install
+
+            cat <<EOF > /etc/systemd/system/vigiltrace.service
+            [Unit]
+            Description=VigilTrace Core
+            After=network.target
+
+            [Service]
+            ExecStart=/usr/bin/node /opt/vigiltrace/index.js
+            Restart=always
+            User=root
+            Environment=NODE_ENV=production
+
+            [Install]
+            WantedBy=multi-user.target
+            EOF
+
+            systemctl daemon-reexec
+            systemctl enable vigiltrace
+            systemctl start vigiltrace
+
+            rm -f /etc/nginx/sites-enabled/default
+            cat <<EOF > /etc/nginx/sites-available/vigiltrace
+            server {
+              listen 80;
+              server_name _;
+              location / {
+                proxy_pass http://localhost:8081;
+                proxy_http_version 1.1;
+                proxy_set_header Upgrade \$http_upgrade;
+                proxy_set_header Connection 'upgrade';
+                proxy_set_header Host \$host;
+                proxy_cache_bypass \$http_upgrade;
+              }
+            }
+            EOF
+
+            ln -s /etc/nginx/sites-available/vigiltrace /etc/nginx/sites-enabled/
+            systemctl restart nginx
+
